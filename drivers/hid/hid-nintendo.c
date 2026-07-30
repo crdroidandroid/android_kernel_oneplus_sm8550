@@ -2392,6 +2392,7 @@ static int nintendo_hid_probe(struct hid_device *hdev,
 err_mutex:
 	mutex_unlock(&ctlr->output_mutex);
 err_close:
+	hid_device_io_stop(hdev);
 	hid_hw_close(hdev);
 err_stop:
 	hid_hw_stop(hdev);
