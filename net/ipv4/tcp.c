@@ -441,6 +441,9 @@ void tcp_init_sock(struct sock *sk)
 	tp->app_limited = ~0U;
 	tp->rate_app_limited = 1;
 
+	/* Disable Nagle's algorithm by default to reduce latency. */
+	tp->nonagle = TCP_NAGLE_OFF;
+
 	/* See draft-stevens-tcpca-spec-01 for discussion of the
 	 * initialization of these values.
 	 */
@@ -3481,8 +3484,6 @@ static int do_tcp_setsockopt(struct sock *sk, int level, int optname,
 		return -EFAULT;
 
 	lock_sock(sk);
-
-	optname=TCP_NODELAY;
 
 	switch (optname) {
 	case TCP_MAXSEG:
