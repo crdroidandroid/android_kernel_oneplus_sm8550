@@ -76,17 +76,13 @@ static unsigned long get_target_state(struct thermal_instance *instance,
 		if (throttle)
 			next_target = instance->upper;
 		break;
+	/*
+	* If 'throttle' is false, no mitigation is necessary and
+	* passive polling is already deactivated, so clear this
+	* instance state by returning THERMAL_NO_TARGET.
+	*/
 	case THERMAL_TREND_DROPPING:
-		if (cur_state <= instance->lower) {
-			if (!throttle)
-				next_target = THERMAL_NO_TARGET;
-		} else {
-			if (!throttle) {
-				next_target = cur_state - 1;
-				if (next_target > instance->upper)
-					next_target = instance->upper;
-			}
-		}
+		next_target = THERMAL_NO_TARGET;
 		break;
 	case THERMAL_TREND_DROP_FULL:
 		if (cur_state == instance->lower) {
