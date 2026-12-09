@@ -167,22 +167,32 @@ static void thermal_zone_trip_update(struct thermal_zone_device *tz, int trip)
 	mutex_unlock(&tz->lock);
 }
 
-/**
- * step_wise_throttle - throttles devices associated with the given zone
- * @tz: thermal_zone_device
- * @trip: trip point index
- *
- * Throttling Logic: This uses the trend of the thermal zone to throttle.
- * If the thermal zone is 'heating up' this throttles all the cooling
- * devices associated with the zone and its particular trip point, by one
- * step. If the zone is 'cooling down' it brings back the performance of
- * the devices by one step.
- */
-static int step_wise_throttle(struct thermal_zone_device *tz, int trip)
+static void step_wise_manage(struct thermal_zone_device *tz)
 {
 	struct thermal_instance *instance;
+	int trip_id;
 
-	thermal_zone_trip_update(tz, trip);
+	/*
+	 * Throttling Logic: Use the trend of the thermal zone to throttle.
+	 * If the thermal zone is 'heating up', throttle all of the cooling
+	 * devices associated with each trip point by one step. If the zone
+	 * is 'cooling down', it brings back the performance of the devices
+	 * by one step.
+	 */
+	for (trip_id = 0; trip_id < tz->trips; trip_id++) {
+		enum thermal_trip_type trip_type;
+		int trip_temp;
+
+		if (test_bit(trip_id, &tz->trips_disabled) ||
+		    tz->ops->get_trip_temp(tz, trip_id, &trip_temp) ||
+		    tz->ops->get_trip_type(tz, trip_id, &trip_type) ||
+		    trip_temp == THERMAL_TEMP_INVALID ||
+		    trip_type == THERMAL_TRIP_CRITICAL ||
+		    trip_type == THERMAL_TRIP_HOT)
+			continue;
+
+		thermal_zone_trip_update(tz, trip_id);
+	}
 
 	mutex_lock(&tz->lock);
 
@@ -190,12 +200,10 @@ static int step_wise_throttle(struct thermal_zone_device *tz, int trip)
 		thermal_cdev_update(instance->cdev);
 
 	mutex_unlock(&tz->lock);
-
-	return 0;
 }
 
 static struct thermal_governor thermal_gov_step_wise = {
-	.name		= "step_wise",
-	.throttle	= step_wise_throttle,
+	.name	= "step_wise",
+	.manage	= step_wise_manage,
 };
 THERMAL_GOVERNOR_DECLARE(thermal_gov_step_wise);
