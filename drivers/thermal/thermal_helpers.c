@@ -139,18 +139,20 @@ void thermal_zone_set_trips(struct thermal_zone_device *tz)
 		goto exit;
 
 	for (i = 0; i < tz->trips; i++) {
-		int trip_low;
+		int threshold = tz->trip_thresholds[i];
 
 		tz->ops->get_trip_temp(tz, i, &trip_temp);
 		tz->ops->get_trip_hyst(tz, i, &hysteresis);
 
-		trip_low = trip_temp - hysteresis;
+		if (test_bit(i, &tz->trips_disabled) ||
+		    trip_temp == THERMAL_TEMP_INVALID)
+			continue;
 
-		if (trip_low < tz->temperature && trip_low > low)
-			low = trip_low;
+		if (threshold < tz->temperature && threshold > low)
+			low = threshold;
 
-		if (trip_temp > tz->temperature && trip_temp < high)
-			high = trip_temp;
+		if (threshold > tz->temperature && threshold < high)
+			high = threshold;
 	}
 
 	/* No need to change trip points */

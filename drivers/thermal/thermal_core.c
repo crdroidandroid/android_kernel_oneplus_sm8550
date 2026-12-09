@@ -534,12 +534,12 @@ void thermal_zone_device_update(struct thermal_zone_device *tz,
 
 	update_temperature(tz);
 
-	thermal_zone_set_trips(tz);
-
 	tz->notify_event = event;
 
 	for (count = 0; count < tz->trips; count++)
 		handle_thermal_trip(tz, count);
+
+        thermal_zone_set_trips(tz);
 
 	governor = tz->governor ? tz->governor : def_governor;
 	if (governor->manage)
