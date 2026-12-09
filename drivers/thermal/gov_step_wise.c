@@ -113,7 +113,8 @@ static void update_passive_instance(struct thermal_zone_device *tz,
 		tz->passive += value;
 }
 
-static void thermal_zone_trip_update(struct thermal_zone_device *tz, int trip)
+static void thermal_zone_trip_update(struct thermal_zone_device *tz, int trip,
+				     int trip_threshold)
 {
 	int trip_temp;
 	enum thermal_trip_type trip_type;
@@ -127,13 +128,13 @@ static void thermal_zone_trip_update(struct thermal_zone_device *tz, int trip)
 
 	trend = get_tz_trend(tz, trip);
 
-	if (tz->temperature >= trip_temp) {
+	if (tz->temperature >= trip_threshold) {
 		throttle = true;
 		trace_thermal_zone_trip(tz, trip, trip_type);
 	}
 
 	dev_dbg(&tz->device, "Trip%d[type=%d,temp=%d]:trend=%d,throttle=%d\n",
-				trip, trip_type, trip_temp, trend, throttle);
+				trip, trip_type, trip_threshold, trend, throttle);
 
 	mutex_lock(&tz->lock);
 
@@ -191,7 +192,8 @@ static void step_wise_manage(struct thermal_zone_device *tz)
 		    trip_type == THERMAL_TRIP_HOT)
 			continue;
 
-		thermal_zone_trip_update(tz, trip_id);
+		thermal_zone_trip_update(tz, trip_id,
+					 thermal_zone_trip_threshold(tz, trip_id));
 	}
 
 	mutex_lock(&tz->lock);
