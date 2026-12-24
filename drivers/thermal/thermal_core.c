@@ -322,8 +322,10 @@ static void monitor_thermal_zone(struct thermal_zone_device *tz)
 
 static void handle_non_critical_trips(struct thermal_zone_device *tz, int trip)
 {
-	tz->governor ? tz->governor->throttle(tz, trip) :
-		       def_governor->throttle(tz, trip);
+	struct thermal_governor *governor = tz->governor ?: def_governor;
+
+	if (governor->throttle)
+		governor->throttle(tz, trip);
 }
 
 void thermal_zone_device_critical(struct thermal_zone_device *tz)
@@ -364,6 +366,7 @@ static void handle_thermal_trip(struct thermal_zone_device *tz, int trip)
 {
 	enum thermal_trip_type type;
 	int trip_temp, hyst = 0;
+	int *threshold = &tz->trip_thresholds[trip];
 
 	/* Ignore disabled trip points */
 	if (test_bit(trip, &tz->trips_disabled))
@@ -374,13 +377,42 @@ static void handle_thermal_trip(struct thermal_zone_device *tz, int trip)
 	if (tz->ops->get_trip_hyst)
 		tz->ops->get_trip_hyst(tz, trip, &hyst);
 
-	if (tz->last_temperature != THERMAL_TEMP_INVALID) {
-		if (tz->last_temperature < trip_temp &&
-		    tz->temperature >= trip_temp)
+	if (tz->last_temperature == THERMAL_TEMP_INVALID) {
+		/* Initialization. */
+		*threshold = trip_temp;
+		if (tz->temperature >= *threshold)
+			*threshold -= hyst;
+	} else if (tz->last_temperature < *threshold) {
+		/*
+		 * The trip threshold is equal to the trip temperature, unless
+		 * the latter has changed in the meantime. In either case,
+		 * the trip is crossed if the current zone temperature is at
+		 * least equal to its temperature, but otherwise ensure that
+		 * the threshold and the trip temperature will be equal.
+		 */
+		if (tz->temperature >= trip_temp) {
 			thermal_notify_tz_trip_up(tz->id, trip);
-		if (tz->last_temperature >= trip_temp &&
-		    tz->temperature < (trip_temp - hyst))
+			*threshold = trip_temp - hyst;
+		} else {
+			*threshold = trip_temp;
+		}
+	} else {
+		/*
+		 * The previous zone temperature was above or equal to the trip
+		 * threshold, which would be equal to the "low temperature" of
+		 * the trip (its temperature minus its hysteresis), unless the
+		 * trip temperature or hysteresis had changed. In either case,
+		 * the trip is crossed if the current zone temperature is below
+		 * the low temperature of the trip, but otherwise ensure that
+		 * the trip threshold will be equal to the low temperature of
+		 * the trip.
+		 */
+		if (tz->temperature < trip_temp - hyst) {
 			thermal_notify_tz_trip_down(tz->id, trip);
+			*threshold = trip_temp;
+		} else {
+			*threshold = trip_temp - hyst;
+		}
 	}
 
 	if (type == THERMAL_TRIP_CRITICAL || type == THERMAL_TRIP_HOT)
@@ -487,6 +519,7 @@ int thermal_zone_device_is_enabled(struct thermal_zone_device *tz)
 void thermal_zone_device_update(struct thermal_zone_device *tz,
 				enum thermal_notify_event event)
 {
+	struct thermal_governor *governor;
 	int count;
 
 	if (should_stop_polling(tz))
@@ -501,12 +534,16 @@ void thermal_zone_device_update(struct thermal_zone_device *tz,
 
 	update_temperature(tz);
 
-	thermal_zone_set_trips(tz);
-
 	tz->notify_event = event;
 
 	for (count = 0; count < tz->trips; count++)
 		handle_thermal_trip(tz, count);
+
+        thermal_zone_set_trips(tz);
+
+	governor = tz->governor ? tz->governor : def_governor;
+	if (governor->manage)
+		governor->manage(tz);
 
 	trace_android_vh_get_thermal_zone_device(tz);
 }
@@ -1231,13 +1268,23 @@ thermal_zone_device_register(const char *type, int trips, int mask,
 	if (!tz)
 		return ERR_PTR(-ENOMEM);
 
+	if (trips) {
+		tz->trip_thresholds = kcalloc(trips,
+					      sizeof(*tz->trip_thresholds),
+					      GFP_KERNEL);
+		if (!tz->trip_thresholds) {
+			result = -ENOMEM;
+			goto free_tz;
+		}
+	}
+
 	INIT_LIST_HEAD(&tz->thermal_instances);
 	ida_init(&tz->ida);
 	mutex_init(&tz->lock);
 	id = ida_simple_get(&thermal_tz_ida, 0, 0, GFP_KERNEL);
 	if (id < 0) {
 		result = id;
-		goto free_tz;
+		goto free_trip_thresholds;
 	}
 
 	tz->id = id;
@@ -1329,6 +1376,8 @@ release_device:
 	tz = NULL;
 remove_id:
 	ida_simple_remove(&thermal_tz_ida, id);
+free_trip_thresholds:
+	kfree(tz->trip_thresholds);
 free_tz:
 	kfree(tz);
 	return ERR_PTR(result);
@@ -1390,6 +1439,8 @@ void thermal_zone_device_unregister(struct thermal_zone_device *tz)
 	ida_destroy(&tz->ida);
 	mutex_destroy(&tz->lock);
 	device_unregister(&tz->device);
+
+	kfree(tz->trip_thresholds);
 
 	thermal_notify_tz_delete(tz_id);
 }

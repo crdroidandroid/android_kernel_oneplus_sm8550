@@ -128,6 +128,12 @@ int thermal_build_list_of_policies(char *buf);
 void thermal_zone_set_trips(struct thermal_zone_device *tz);
 void thermal_set_delay_jiffies(unsigned long *delay_jiffies, int delay_ms);
 
+static inline int thermal_zone_trip_threshold(struct thermal_zone_device *tz,
+					      int trip_id)
+{
+	return tz->trip_thresholds[trip_id];
+}
+
 /* sysfs I/F */
 int thermal_zone_create_device_groups(struct thermal_zone_device *, int);
 void thermal_zone_destroy_device_groups(struct thermal_zone_device *);
